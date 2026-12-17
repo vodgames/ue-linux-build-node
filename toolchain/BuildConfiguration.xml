@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <BuildConfiguration>
+    <bAllowTelemetry>false</bAllowTelemetry>
+  </BuildConfiguration>
+  <ParallelExecutor>
+    <MemoryPerActionBytes>3221225472</MemoryPerActionBytes>
+  </ParallelExecutor>
+</Configuration>
