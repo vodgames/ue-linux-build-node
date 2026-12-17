@@ -2,7 +2,7 @@
 set -euo pipefail
 
 XWIN_ROOT="${UE_XWIN_ROOT:-/opt/xwin}"
-XWIN_CACHE="/tmp/xwin-cache"
+XWIN_CACHE="${XWIN_ROOT}/.xwin-cache"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 VFS_SCRIPT="${REPO_ROOT}/toolchain/generate_vfs.py"

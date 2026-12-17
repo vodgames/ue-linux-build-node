@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-def scan_directory(dir_path: Path) -> tuple[list[dict], int]:
+def scan_directory(dir_path: Path, ancestors: set[Path]) -> tuple[list[dict], int]:
     selected: dict[str, os.DirEntry] = {}
 
     with os.scandir(dir_path) as it:
@@ -24,7 +24,9 @@ def scan_directory(dir_path: Path) -> tuple[list[dict], int]:
         real_path = Path(os.path.realpath(entry.path))
 
         if real_path.is_dir():
-            sub_contents, sub_count = scan_directory(real_path)
+            if real_path in ancestors:
+                continue
+            sub_contents, sub_count = scan_directory(real_path, ancestors | {real_path})
             contents.append({
                 "type": "directory",
                 "name": entry.name,
@@ -77,7 +79,7 @@ def main() -> int:
         if not root_dir.is_dir():
             print(f"Dossier introuvable, ignoré : {root_dir}", file=sys.stderr)
             continue
-        contents, count = scan_directory(root_dir)
+        contents, count = scan_directory(root_dir, {root_dir.resolve()})
         roots.append({
             "type": "directory",
             "name": str(root_dir),

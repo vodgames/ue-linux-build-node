@@ -31,7 +31,7 @@ RUN ln -sf /usr/lib/llvm-18/bin/clang-cl /usr/local/bin/clang-cl \
     && ln -sf /usr/lib/llvm-18/bin/llvm-mt  /usr/local/bin/llvm-mt \
     && clang-cl --version && lld-link --version
 
-ARG XWIN_VERSION=0.6.5
+ARG XWIN_VERSION=0.10.0
 RUN curl -fsSL "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
     | tar -xz -C /usr/local/bin --strip-components=1 "xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl/xwin" \
     && xwin --version
