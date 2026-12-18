@@ -1,0 +1,234 @@
+From 372db67420b050502ed4dab2815b65fcf17ff630 Mon Sep 17 00:00:00 2001
+From: Emilien Chastel <emilienchastel18@gmail.com>
+Date: Fri, 18 Dec 2026 14:31:11 +0000
+Subject: [PATCH 1/2] Enable Win64 SDK and xwin VCEnvironment on Linux host
+
+---
+ .../Config/Windows/DataDrivenPlatformInfo.ini |  2 +-
+ .../Platform/Windows/MicrosoftPlatformSDK.cs  | 35 ++++++++
+ .../Platform/Windows/UEBuildWindows.cs        | 15 +++-
+ .../Platform/Windows/VCEnvironment.cs         | 86 +++++++++++++++++++
+ 4 files changed, 135 insertions(+), 3 deletions(-)
+
+diff --git a/Engine/Config/Windows/DataDrivenPlatformInfo.ini b/Engine/Config/Windows/DataDrivenPlatformInfo.ini
+index 9b04dc348..8bb40fe06 100644
+--- a/Engine/Config/Windows/DataDrivenPlatformInfo.ini
++++ b/Engine/Config/Windows/DataDrivenPlatformInfo.ini
+@@ -25,7 +25,7 @@ AutoSDKPath=
+ TutorialPath=SharingAndReleasing
+ Windows:bIsEnabled=true
+ Mac:bIsEnabled=false
+-Linux:bIsEnabled=false
++Linux:bIsEnabled=true
+ BinariesDirectoryName=Win64
+ bUsesHostCompiler=true
+ bUATClosesAfterLaunch=false
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/MicrosoftPlatformSDK.cs b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/MicrosoftPlatformSDK.cs
+index 1df76bc1e..905770cfa 100644
+--- a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/MicrosoftPlatformSDK.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/MicrosoftPlatformSDK.cs
+@@ -36,6 +36,16 @@ namespace UnrealBuildTool
+ 		{
+ 			if (!OperatingSystem.IsWindows())
+ 			{
++				if (OperatingSystem.IsLinux())
++				{
++					string? XwinRoot = Environment.GetEnvironmentVariable("UE_XWIN_ROOT");
++
++					if (!string.IsNullOrEmpty(XwinRoot) && Directory.Exists(Path.Combine(XwinRoot, "crt")) && TryGetXwinSdkVersion(XwinRoot, out VersionNumber? XwinSdkVersion))
++					{
++						return XwinSdkVersion.ToString();
++					}
++				}
++
+ 				return null;
+ 			}
+ 
+@@ -50,6 +60,31 @@ namespace UnrealBuildTool
+ 			return null;
+ 		}
+ 
++		internal static bool TryGetXwinSdkVersion(string XwinRoot, [NotNullWhen(true)] out VersionNumber? OutVersion)
++		{
++			OutVersion = null;
++			string SdkIncludeDir = Path.Combine(XwinRoot, "sdk", "include");
++
++			if (!Directory.Exists(SdkIncludeDir))
++			{
++				return false;
++			}
++
++			foreach (string Entry in Directory.EnumerateDirectories(SdkIncludeDir))
++			{
++				string Name = Path.GetFileName(Entry);
++
++				if (VersionNumber.TryParse(Name, out VersionNumber? Parsed) && Parsed.Components.Count >= 3)
++				{
++					int Fourth = Parsed.Components.Count >= 4 ? Parsed.GetComponent(3) : 0;
++					OutVersion = new VersionNumber(Parsed.GetComponent(0), Parsed.GetComponent(1), Parsed.GetComponent(2), Fourth);
++					return true;
++				}
++			}
++
++			return false;
++		}
++
+ 		public override bool TryConvertVersionToInt(string? StringValue, out ulong OutValue, string? Hint)
+ 		{
+ 			OutValue = 0;
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/UEBuildWindows.cs b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/UEBuildWindows.cs
+index 74e580bd8..e839c83a3 100644
+--- a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/UEBuildWindows.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/UEBuildWindows.cs
+@@ -1226,9 +1226,13 @@ namespace UnrealBuildTool
+ 		/// </summary>
+ 		/// <param name="Target">Stanard target object</param>
+ 		/// <returns></returns>
+-		[SupportedOSPlatform("windows")]
+ 		protected virtual VCEnvironment CreateVCEnvironment(TargetRules Target)
+ 		{
++			if (OperatingSystem.IsLinux())
++			{
++				return VCEnvironment.CreateForLinuxXwin(Target.WindowsPlatform.Architecture, Target.WindowsPlatform.bUseCPPWinRT, Logger);
++			}
++
+ 			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowClangLinker, Target.WindowsPlatform.bAllowRadLinker, Logger);
+ 		}
+ 
+@@ -1300,6 +1304,13 @@ namespace UnrealBuildTool
+ 			}
+ 
+ 			// Set the compiler version if necessary
++			if (OperatingSystem.IsLinux())
++			{
++				Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
++				Target.WindowsPlatform.ToolChain = WindowsCompiler.VisualStudio2022;
++				Target.WindowsPlatform.bAllowClangLinker = true;
++			}
++
+ 			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Default)
+ 			{
+ 				Target.WindowsPlatform.Compiler = GetDefaultCompiler(Target, Target.WindowsPlatform.Architecture, Logger, !Platform.IsInGroup(UnrealPlatformGroup.Microsoft));
+@@ -1404,7 +1415,7 @@ namespace UnrealBuildTool
+ 
+ 			Target.bCompileISPC = true;
+ 
+-			if (OperatingSystem.IsWindows())
++			if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+ 			{
+ 				// Initialize the VC environment for the target, and set all the version numbers to the concrete values we chose
+ 				Target.WindowsPlatform.Environment = CreateVCEnvironment(Target);
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCEnvironment.cs b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCEnvironment.cs
+index ec935d576..e15bf5ecf 100644
+--- a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCEnvironment.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCEnvironment.cs
+@@ -8,6 +8,9 @@ using System.Runtime.Versioning;
+ using EpicGames.Core;
+ using Microsoft.Extensions.Logging;
+ using UnrealBuildBase;
++using System.Diagnostics;
++using System.IO;
++using System.Text.RegularExpressions;
+ 
+ namespace UnrealBuildTool
+ {
+@@ -160,6 +163,11 @@ namespace UnrealBuildTool
+ 		public void SetEnvironmentVariables()
+ 		{
+ 			// Add the compiler path and directory as environment variables for the process so they may be used elsewhere.
++			if (OperatingSystem.IsLinux())
++			{
++				return;
++			}
++
+ 			Environment.SetEnvironmentVariable("VC_COMPILER_PATH", CompilerPath.FullName, EnvironmentVariableTarget.Process);
+ 			Environment.SetEnvironmentVariable("VC_COMPILER_DIR", CompilerPath.Directory.FullName, EnvironmentVariableTarget.Process);
+ 			Environment.SetEnvironmentVariable("VC_TOOLCHAIN_DIR", ToolchainCompilerPath.Directory.FullName, EnvironmentVariableTarget.Process);
+@@ -430,6 +438,84 @@ namespace UnrealBuildTool
+ 		{
+ 			return new VCEnvironment(Params, Logger);
+ 		}
++
++		private VCEnvironment(string XwinRoot, UnrealArch Architecture, VersionNumber CompilerVersion, VersionNumber ToolChainVersion, VersionNumber WindowsSdkVersion, bool bUseCPPWinRT)
++		{
++			Compiler = WindowsCompiler.Clang;
++			//CompilerDir = new DirectoryReference("/usr/local");
++			string RealClangPath = File.ResolveLinkTarget("/usr/local/bin/clang-cl", true)?.FullName ?? "/usr/local/bin/clang-cl";
++			CompilerDir = new DirectoryReference(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(RealClangPath)!, "..")));
++			this.CompilerVersion = CompilerVersion;
++			this.Architecture = Architecture;
++			ToolChain = WindowsCompiler.VisualStudio2022;
++			ToolChainDir = new DirectoryReference(Path.Combine(XwinRoot, "crt"));
++			this.ToolChainVersion = ToolChainVersion;
++			WindowsSdkDir = new DirectoryReference(Path.Combine(XwinRoot, "sdk"));
++			this.WindowsSdkVersion = WindowsSdkVersion;
++			this.bUseCPPWinRT = bUseCPPWinRT;
++			bAllowClangLinker = true;
++			bAllowRadLinker = false;
++
++			CompilerPath = new FileReference("/usr/local/bin/clang-cl");
++			LinkerPath = new FileReference("/usr/local/bin/lld-link");
++			LibraryManagerPath = new FileReference("/usr/local/bin/llvm-lib");
++			ResourceCompilerPath = new FileReference("/usr/local/bin/llvm-rc");
++			ToolchainCompilerPath = CompilerPath;
++
++			IncludePaths.Add(DirectoryReference.Combine(ToolChainDir, "include"));
++			IncludePaths.Add(DirectoryReference.Combine(WindowsSdkDir, "include", "ucrt"));
++			IncludePaths.Add(DirectoryReference.Combine(WindowsSdkDir, "include", "um"));
++			IncludePaths.Add(DirectoryReference.Combine(WindowsSdkDir, "include", "shared"));
++			if (bUseCPPWinRT)
++			{
++				IncludePaths.Add(DirectoryReference.Combine(WindowsSdkDir, "include", "winrt"));
++				IncludePaths.Add(DirectoryReference.Combine(WindowsSdkDir, "include", "cppwinrt"));
++			}
++
++			string ArchSubDir = Architecture == UnrealArch.Arm64 ? "arm64" : "x64";
++			LibraryPaths.Add(DirectoryReference.Combine(ToolChainDir, "lib", ArchSubDir));
++			LibraryPaths.Add(DirectoryReference.Combine(WindowsSdkDir, "lib", "ucrt", ArchSubDir));
++			LibraryPaths.Add(DirectoryReference.Combine(WindowsSdkDir, "lib", "um", ArchSubDir));
++		}
++
++		private static VersionNumber DetectLinuxClangVersion(string ClangPath)
++		{
++			using Process Proc = new Process();
++			Proc.StartInfo = new ProcessStartInfo(ClangPath, "--version")
++			{
++				RedirectStandardOutput = true,
++				RedirectStandardError = true,
++				UseShellExecute = false
++			};
++
++			Proc.Start();
++			string Output = Proc.StandardOutput.ReadToEnd();
++			Proc.WaitForExit();
++
++			Match M = Regex.Match(Output, @"version\s+(\d+\.\d+\.\d+)");
++			if (M.Success && VersionNumber.TryParse(M.Groups[1].Value, out VersionNumber? Parsed))
++			{
++				return Parsed;
++			}
++			throw new BuildException("Can't find clang cl version : '{0}'", ClangPath);
++		}
++
++		public static VCEnvironment CreateForLinuxXwin(UnrealArch Architecture, bool bUseCPPWinRT, ILogger loggger)
++		{
++			string? XwinRoot = Environment.GetEnvironmentVariable("UE_XWIN_ROOT");
++
++			if (string.IsNullOrEmpty(XwinRoot) || !MicrosoftPlatformSDK.TryGetXwinSdkVersion(XwinRoot, out VersionNumber? SdkVersion))
++			{
++				throw new BuildException("UE_XWIN_ROOT not found babe.");
++			}
++
++			VersionNumber ClangVersion = DetectLinuxClangVersion("/usr/local/bin/clang-cl");
++			string MsvcVersionStr = Environment.GetEnvironmentVariable("UE_XWIN_MSVC_VERSION");
++			VersionNumber MsvcVersion = VersionNumber.Parse(MsvcVersionStr);
++
++			loggger.LogInformation("Clang {Clang} |MSVC {Msvc} | WinSDK {Sdk} | ({Root})", ClangVersion, MsvcVersion, SdkVersion, XwinRoot);
++			return new VCEnvironment(XwinRoot, Architecture, ClangVersion, MsvcVersion, SdkVersion, bUseCPPWinRT);
++		}
+ 	}
+ 
+ 	/// <summary>
+-- 
+2.47.3
+

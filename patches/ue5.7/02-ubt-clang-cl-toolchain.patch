@@ -1,0 +1,80 @@
+From 7a7b89f5a38db53f3aab0748396d96783ff1ff68 Mon Sep 17 00:00:00 2001
+From: Emilien Chastel <emilienchastel18@gmail.com>
+Date: Fri, 18 Dec 2026 14:31:12 +0000
+Subject: [PATCH 2/2] Configure VCToolChain for Linux clang-cl, lld-link,
+ llvm-rc and VFS overlay
+
+---
+ .../Platform/Windows/VCToolChain.cs           | 35 +++++++++++++++++--
+ 1 file changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCToolChain.cs b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCToolChain.cs
+index 522372451..0d9505c8d 100644
+--- a/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCToolChain.cs
++++ b/Engine/Source/Programs/UnrealBuildTool/Platform/Windows/VCToolChain.cs
+@@ -448,6 +448,19 @@ namespace UnrealBuildTool
+ 			VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+ 			DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", ClangVersion.GetComponent(0).ToString());
+ 			Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment.RootPaths)}\"");
++			if (OperatingSystem.IsLinux())
++			{
++				string? XwinRoot = Environment.GetEnvironmentVariable("UE_XWIN_ROOT");
++				if (!string.IsNullOrEmpty(XwinRoot))
++				{
++					string VfsPath = Path.Combine(XwinRoot, "vfs.yaml");
++					if (File.Exists(VfsPath))
++					{
++						Arguments.Add("/clang:-ivfsoverlay");
++						Arguments.Add($"/clang:{VfsPath}");
++					}
++				}
++			}
+ 		}
+ 
+ 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+@@ -1598,6 +1611,18 @@ namespace UnrealBuildTool
+ 
+ 		protected virtual void AppendLinkArguments(LinkEnvironment LinkEnvironment, List<string> Arguments)
+ 		{
++			if (OperatingSystem.IsLinux())
++			{
++				string? XwinRoot = Environment.GetEnvironmentVariable("UE_XWIN_ROOT");
++				if (!string.IsNullOrEmpty(XwinRoot))
++				{
++					string VfsPath = Path.Combine(XwinRoot, "vfs.yaml");
++					if (File.Exists(VfsPath))
++					{
++						Arguments.Add($"/vfsoverlay:{VfsPath}");
++					}
++				}
++			}
+ 			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Clang && Target.WindowsPlatform.bAllowClangLinker)
+ 			{
+ 				// @todo clang: The following static libraries aren't linking correctly with Clang:
+@@ -2789,7 +2814,12 @@ namespace UnrealBuildTool
+ 				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(IconFile));
+ 
+ 				// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
+-				AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\")}\\\"\"");
++				string IconPath = NormalizeCommandLinePath(IconFile, RootPaths);
++				if (!OperatingSystem.IsLinux())
++				{
++					IconPath = IconPath.Replace("/", "\\\\");
++				}
++				AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{IconPath}\\\"\"");
+ 
+ 				// Apply the target settings for the resources
+ 				if (!CompileEnvironment.bUseSharedBuildEnvironment)
+@@ -3206,7 +3236,8 @@ namespace UnrealBuildTool
+ 					}
+ 					else
+ 					{
+-						InputFileNames.Add($"\"{SystemLibrary}\"");
++						string LibName = OperatingSystem.IsLinux() ? SystemLibrary.ToLowerInvariant() : SystemLibrary;
++						InputFileNames.Add($"\"{LibName}\"");
+ 					}
+ 				}
+ 
+-- 
+2.47.3
+
