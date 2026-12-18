@@ -70,6 +70,8 @@ def main() -> int:
     include_roots = [
         xwin_root / "crt" / "include",
         xwin_root / "sdk" / "include",
+        xwin_root / "crt" / "lib",
+        xwin_root / "sdk" / "lib",
     ]
 
     roots: list[dict] = []
