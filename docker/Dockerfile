@@ -37,6 +37,7 @@ RUN curl -fsSL "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VER
     && xwin --version
 
 ENV UE_XWIN_ROOT=/opt/xwin
+ENV UE_XWIN_MSVC_VERSION=14.44.35211
 
 ARG UID=1000
 ARG GID=1000
